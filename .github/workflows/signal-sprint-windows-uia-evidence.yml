@@ -716,9 +716,11 @@ jobs:
           # Emit a machine-readable failure receipt even if preflight aborts early.
           trap {
             $failure = [pscustomobject]@{
-              schema = 'signal-sprint-preflight-v2'
+              schema = 'signal-sprint-preflight-v3'
               status = 'FAIL'
               error = [string]$_.Exception.Message
+              workflow_head = [string]$env:GITHUB_SHA
+              actions_run_id = [string]$env:GITHUB_RUN_ID
               provenance = 'NOT_INDEPENDENTLY_VERIFIED'
               gui = 'NOT_TESTED'
             }
@@ -729,6 +731,8 @@ jobs:
           $head = (git rev-parse HEAD).Trim()
           $expectedHead = [string]$env:EXPECTED_HEAD
           if ($expectedHead -cnotmatch '^[a-f0-9]{40}$') { throw 'EXPECTED_HEAD_INVALID' }
+          $actionsRunId = [string]$env:GITHUB_RUN_ID
+          if ($actionsRunId -cnotmatch '^[1-9][0-9]*$') { throw 'ACTIONS_RUN_ID_INVALID' }
           if ($env:DISPATCH_HEAD -cne $expectedHead) { throw 'DISPATCH_HEAD_MISMATCH' }
           $productSource = '1a349faa41663c417c40710140a4d50c79b62b78'
           $pr30 = 'a377043d3c9ab0c71d9a100cdb841dd7000313b9'
@@ -799,7 +803,9 @@ jobs:
           $exeSize = (Get-Item -LiteralPath $env:EXE_PATH).Length
           if ($exeSize -le 0) { throw 'EXE_SIZE_INVALID' }
           [pscustomobject]@{
+            schema='signal-sprint-preflight-v3'
             workflow_head=$head
+            actions_run_id=[long]$actionsRunId
             product_source=$productSource
             pr30_source=$pr30
             exe_sha256=$actual
@@ -842,6 +848,10 @@ jobs:
           $preflight = Get-Content -LiteralPath evidence/preflight-receipt.json -Raw | ConvertFrom-Json
           $uia = Get-Content -LiteralPath evidence/uia-receipt.json -Raw | ConvertFrom-Json
           if ($preflight.provenance -cne 'RECEIPT_MATCHED_NOT_INDEPENDENTLY_VERIFIED') { throw 'PREFLIGHT_PROVENANCE_UNEXPECTED' }
+          if ([string]$preflight.workflow_head -cne [string]$env:GITHUB_SHA) { throw 'PREFLIGHT_WORKFLOW_HEAD_NOT_CURRENT_RUN' }
+          if ([long]$preflight.actions_run_id -ne [long]$env:GITHUB_RUN_ID) { throw 'PREFLIGHT_ACTIONS_RUN_ID_NOT_CURRENT_RUN' }
+          if ([string]$uia.workflow_head -cne [string]$preflight.workflow_head) { throw 'UIA_WORKFLOW_HEAD_MISMATCH' }
+          if ([long]$uia.actions_run_id -ne [long]$preflight.actions_run_id) { throw 'UIA_ACTIONS_RUN_ID_MISMATCH' }
           $build = Get-Content -LiteralPath evidence/independent-build-receipt.json -Raw | ConvertFrom-Json
           if ($build.status -cne 'PASS_INDEPENDENT_BUILD_ONLY' -or $build.independent_build_verified -ne $true) { throw 'INDEPENDENT_BUILD_NOT_VERIFIED' }
           if ([string]$build.exe_sha256 -ine [string]$preflight.exe_sha256 -or $build.product_source -cne $preflight.product_source) { throw 'INDEPENDENT_BUILD_UIA_BINDING_MISMATCH' }
@@ -912,7 +922,9 @@ jobs:
           } | ConvertTo-Json | Set-Content -LiteralPath evidence/revision-binding.json -Encoding utf8
           if (-not $revisionIncluded) { throw 'REVISION_NOT_IN_PRODUCT_SOURCE' }
           [pscustomobject]@{
-            schema='signal-sprint-uia-hash-binding-v2'
+            schema='signal-sprint-uia-hash-binding-v3'
+            uia_workflow_head=$uia.workflow_head
+            uia_actions_run_id=$uia.actions_run_id
             attested_build_run_id=$preflight.attested_build_run_id
             attested_build_artifact_id=$preflight.attested_build_artifact_id
             attested_build_exe_sha256=$preflight.attested_build_exe_sha256

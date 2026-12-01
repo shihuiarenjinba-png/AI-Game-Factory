@@ -11,8 +11,10 @@ $expected = @{
  JP = @('開始 / 再挑戦 (R)','1手戻す (U)','保存 (Ctrl+S)','読込 (L)','English (J)')
 }
 $receipt = [ordered]@{
- schema = 'signal-sprint-dynamic-uia-v1'
+ schema = 'signal-sprint-dynamic-uia-v2'
  source_head = '1a349faa41663c417c40710140a4d50c79b62b78'
+ workflow_head = $null
+ actions_run_id = $null
  executable_sha256 = $null
  evidence = @()
  status = 'HOLD'
@@ -21,6 +23,12 @@ $receipt = [ordered]@{
 $process = $null
 $oldProfile = $env:USERPROFILE
 try {
+ $workflowHead = [string]$env:GITHUB_SHA
+ $actionsRunId = [string]$env:GITHUB_RUN_ID
+ if ($workflowHead -cnotmatch '^[a-f0-9]{40}$') { throw 'UIA_WORKFLOW_HEAD_INVALID' }
+ if ($actionsRunId -cnotmatch '^[1-9][0-9]*$') { throw 'UIA_ACTIONS_RUN_ID_INVALID' }
+ $receipt.workflow_head = $workflowHead
+ $receipt.actions_run_id = [long]$actionsRunId
  if (-not [Environment]::UserInteractive) { throw 'NO_INTERACTIVE_WINDOWS_DESKTOP' }
  if (-not (Test-Path -LiteralPath $ExePath -PathType Leaf)) { throw 'EXE_MISSING' }
  $receipt.executable_sha256 = (Get-FileHash -LiteralPath $ExePath -Algorithm SHA256).Hash.ToLowerInvariant()

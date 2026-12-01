@@ -59,15 +59,28 @@ def assert_gate_contract(gate):
         "LOST|失敗",
         "ControlType.Text:PLAYING",
         "ControlType.Text:プレイ中",
+        "signal-sprint-dynamic-uia-v2",
+        "$env:GITHUB_SHA",
+        "$env:GITHUB_RUN_ID",
+        "UIA_WORKFLOW_HEAD_INVALID",
+        "UIA_ACTIONS_RUN_ID_INVALID",
+        "$receipt.workflow_head = $workflowHead",
+        "$receipt.actions_run_id = [long]$actionsRunId",
     ):
         assert token in gate, "UIA_RUNTIME_LOST_TRANSITION_ASSERTION_MISSING:" + token
 
 
-def validate_uia_receipt(receipt, expected_exe_sha, expected_source):
-    """Validate the exact bilingual UIA receipt shape; synthetic fixtures never attest a GUI."""
+def validate_uia_receipt(receipt, expected_exe_sha, expected_source, expected_workflow_head, expected_actions_run_id):
+    """Validate bilingual UIA evidence and bind it to one exact Actions run/head; synthetic only."""
     assert isinstance(receipt, dict), "UIA_RECEIPT_NOT_OBJECT"
+    assert receipt.get("schema") == "signal-sprint-dynamic-uia-v2", "UIA_RECEIPT_SCHEMA_MISMATCH"
     assert receipt.get("status") == "PASS", "UIA_RECEIPT_STATUS_NOT_PASS"
     assert receipt.get("source_head") == expected_source, "UIA_SOURCE_LABEL_MISMATCH"
+    assert isinstance(expected_workflow_head, str) and re.fullmatch(r"[a-f0-9]{40}", expected_workflow_head), "UIA_EXPECTED_WORKFLOW_HEAD_INVALID"
+    assert receipt.get("workflow_head") == expected_workflow_head, "UIA_WORKFLOW_HEAD_MISMATCH"
+    assert type(expected_actions_run_id) is int and expected_actions_run_id > 0, "UIA_EXPECTED_ACTIONS_RUN_ID_INVALID"
+    assert type(receipt.get("actions_run_id")) is int and receipt["actions_run_id"] > 0, "UIA_ACTIONS_RUN_ID_INVALID"
+    assert receipt["actions_run_id"] == expected_actions_run_id, "UIA_ACTIONS_RUN_ID_MISMATCH"
     actual_sha = receipt.get("executable_sha256")
     assert isinstance(actual_sha, str) and re.fullmatch(r"[a-fA-F0-9]{64}", actual_sha), "UIA_EXE_SHA_INVALID"
     assert isinstance(expected_exe_sha, str) and re.fullmatch(r"[a-fA-F0-9]{64}", expected_exe_sha), "UIA_EXPECTED_EXE_SHA_INVALID"
@@ -330,6 +343,8 @@ def assert_uia_receipt_fixture(results):
     """Exercise bilingual receipt validation with synthetic data only."""
     import copy
     digest = hashlib.sha256(b"synthetic-uia-receipt-only").hexdigest()
+    workflow_head = "c" * 40
+    actions_run_id = 123456
     evidence = []
     for language in ("EN", "JP"):
         lost = "ControlType.Text:LOST" if language == "EN" else "ControlType.Text:失敗"
@@ -358,13 +373,15 @@ def assert_uia_receipt_fixture(results):
                 item["title_after"] = "Signal Sprint | JP" if language == "EN" else "Signal Sprint | EN"
             evidence.append(item)
     valid = {
-        "schema": "signal-sprint-dynamic-uia-v1",
+        "schema": "signal-sprint-dynamic-uia-v2",
         "source_head": SOURCE,
+        "workflow_head": workflow_head,
+        "actions_run_id": actions_run_id,
         "executable_sha256": digest,
         "evidence": evidence,
         "status": "PASS",
     }
-    assert validate_uia_receipt(valid, digest, SOURCE) is True
+    assert validate_uia_receipt(valid, digest, SOURCE, workflow_head, actions_run_id) is True
     results.append({"case": "synthetic bilingual UIA receipt: exact 5 buttons, action semantics, Load LOST and Start transition", "result": "PASS_SYNTHETIC"})
     mutations = []
     wrong_sha = copy.deepcopy(valid)
@@ -373,6 +390,12 @@ def assert_uia_receipt_fixture(results):
     wrong_source = copy.deepcopy(valid)
     wrong_source["source_head"] = HEAD
     mutations.append(("wrong product source label", wrong_source, digest, SOURCE))
+    wrong_workflow_head = copy.deepcopy(valid)
+    wrong_workflow_head["workflow_head"] = "d" * 40
+    mutations.append(("wrong UIA workflow head", wrong_workflow_head, digest, SOURCE))
+    wrong_actions_run_id = copy.deepcopy(valid)
+    wrong_actions_run_id["actions_run_id"] = actions_run_id + 1
+    mutations.append(("wrong UIA Actions run ID", wrong_actions_run_id, digest, SOURCE))
     duplicate = copy.deepcopy(valid)
     duplicate["evidence"][4]["name"] = duplicate["evidence"][0]["name"]
     mutations.append(("duplicate EN button", duplicate, digest, SOURCE))
@@ -410,7 +433,7 @@ def assert_uia_receipt_fixture(results):
     mutations.append(("non-button UIA element", wrong_type, digest, SOURCE))
     for label, candidate, expected_sha, expected_source in mutations:
         results.append(negative("synthetic UIA receipt " + label,
-                                lambda c=candidate, s=expected_sha, p=expected_source: validate_uia_receipt(c, s, p)))
+                                lambda c=candidate, s=expected_sha, p=expected_source: validate_uia_receipt(c, s, p, workflow_head, actions_run_id)))
 
 
 def assert_independent_verifier_with_mock_api(results):
@@ -1689,6 +1712,10 @@ def run_checks(results):
         "UIA attested artifact receipt": "attested_build_artifact_id=$preflight.attested_build_artifact_id",
         "UIA attested EXE SHA receipt": "attested_build_exe_sha256=$preflight.attested_build_exe_sha256",
         "UIA attested workflow head receipt": "attested_build_workflow_head_sha=$preflight.attested_build_workflow_head_sha",
+        "UIA receipt workflow-head binding": "UIA_WORKFLOW_HEAD_MISMATCH",
+        "UIA receipt Actions run-ID binding": "UIA_ACTIONS_RUN_ID_MISMATCH",
+        "UIA preflight current workflow-head binding": "PREFLIGHT_WORKFLOW_HEAD_NOT_CURRENT_RUN",
+        "UIA preflight current Actions run-ID binding": "PREFLIGHT_ACTIONS_RUN_ID_NOT_CURRENT_RUN",
     }
     for label, token in binding_guards.items():
         assert token in windows_job, "WINDOWS_UIA_BINDING_GUARD_MISSING:" + label
@@ -1703,7 +1730,7 @@ def run_checks(results):
         assert changed != windows_job, "BINDING_MUTATION_NO_EFFECT:" + label
         results.append(negative("Windows binding mutation reject " + label,
                                 lambda candidate=changed: assert_binding_contract(candidate)))
-    assert "signal-sprint-uia-hash-binding-v2" in windows_job, "UIA_BINDING_SCHEMA_MISSING"
+    assert "signal-sprint-uia-hash-binding-v3" in windows_job, "UIA_BINDING_SCHEMA_MISSING"
     assert "path: evidence/" in windows_job, "UIA_BINDING_ARTIFACT_PATH_MISSING"
     assert "PASS_HASH_BOUND_INDEPENDENT_BUILD_AND_PHYSICAL_UIA" in windows_job, "UIA_INDEPENDENCE_BINDING_MISSING"
     assert "qa/signal_sprint_independent_build_verify.py" in windows_job, "INDEPENDENT_VERIFIER_NOT_EXECUTED"
@@ -1801,7 +1828,7 @@ def main():
             "gdk_current_source_intake_source_sha256": hashlib.sha256(pathlib.Path("qa/signal_sprint_gdk_current_source_intake.py").read_bytes()).hexdigest(),
             "gdk_current_source_intake_test_source_sha256": hashlib.sha256(pathlib.Path("products/signal-sprint/tests/test_gdk_current_source_intake.py").read_bytes()).hexdigest(),
             "cloud_build_workflow_source_sha256": hashlib.sha256(pathlib.Path(".github/workflows/signal-sprint-cloud-build-proof.yml").read_bytes()).hexdigest(),
-            "schema": "signal-sprint-cloud-fixture-v11",
+            "schema": "signal-sprint-cloud-fixture-v12",
             "status": status, "failure": failure,
             "product_source": SOURCE, "reference_win_lose_head": HEAD,
             "source_alignment": "UNVERIFIED_DIFFERENT_SOURCE_REFS" if SOURCE != HEAD else "SAME_REF_NOT_BUILD_PROOF",
