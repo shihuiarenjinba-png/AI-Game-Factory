@@ -40,6 +40,19 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - name: Parse physical UIA PowerShell gate without launching desktop
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tokens = $null
+          $errors = $null
+          $path = (Resolve-Path -LiteralPath 'qa/signal_sprint_uia_dynamic_gate.ps1').Path
+          [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | Format-List * | Out-String | Write-Error
+            throw 'UIA_DYNAMIC_GATE_SYNTAX_INVALID'
+          }
+          Write-Host 'UIA_DYNAMIC_GATE_SYNTAX_PASS; GUI_NOT_LAUNCHED'
       - name: Checkout immutable Signal Sprint product source
         uses: actions/checkout@v4
         with:

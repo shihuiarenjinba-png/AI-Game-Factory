@@ -28,7 +28,7 @@ ARTIFACT_NAME = "signal-sprint-cloud-provenance-fixture"
 ARTIFACT_MEMBER = "cloud-provenance-fixture.json"
 SOURCE = "1a349faa41663c417c40710140a4d50c79b62b78"
 REFERENCE_WIN_LOSE_HEAD = "9ccd7ff4389b3ca0e45c8407d7369a00f4302cf2"
-SCHEMA = "signal-sprint-cloud-fixture-v12"
+SCHEMA = "signal-sprint-cloud-fixture-v13"
 SHA256 = re.compile(r"^[a-f0-9]{64}$")
 SHA40 = re.compile(r"^[a-f0-9]{40}$")
 ARTIFACT_DIGEST = re.compile(r"^sha256:[a-f0-9]{64}$")
@@ -37,8 +37,8 @@ MAX_JSON_BYTES = 1024 * 1024
 PASS_RESULTS = {"PASS_SYNTHETIC", "PASS_REJECTED", "PASS_STATIC_ONLY"}
 MINIMUM_RESULT_COUNTS = {
     "PASS_SYNTHETIC": 13,
-    "PASS_REJECTED": 374,
-    "PASS_STATIC_ONLY": 148,
+    "PASS_REJECTED": 378,
+    "PASS_STATIC_ONLY": 149,
 }
 
 SOURCE_HASH_PATHS = {
@@ -76,6 +76,7 @@ REQUIRED_CASES = {
     "Windows UIA binding guard UIA receipt Actions run-ID binding",
     "Windows UIA binding guard UIA preflight current workflow-head binding",
     "Windows UIA binding guard UIA preflight current Actions run-ID binding",
+    "Windows-host PowerShell parser validates UIA gate without launching GUI",
 }
 
 
