@@ -145,8 +145,31 @@ try {
      } elseif ($targetName -match '^(Undo|1手戻す)') {
        $semanticOk = ($statusText -match '(No move to undo|戻せる手がありません)')
      } elseif ($targetName -match '^(Save|保存)') {
-       $semanticOk = ($statusText -match '(Saved on this computer|このPCに保存しました)') -and
-         (Test-Path -LiteralPath (Join-Path $caseHome '.signal-sprint/save.json') -PathType Leaf)
+       $savePath = Join-Path $caseHome '.signal-sprint/save.json'
+       if (-not (Test-Path -LiteralPath $savePath -PathType Leaf)) {
+         throw 'SAVE_FILE_NOT_CREATED'
+       }
+       try {
+         $saved = Get-Content -LiteralPath $savePath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+       } catch {
+         throw 'SAVE_JSON_INVALID'
+       }
+       $actualKeys = @($saved.PSObject.Properties.Name | Sort-Object)
+       $expectedKeys = @('collected','position','status','turns','version')
+       if (($actualKeys -join [char]0) -cne ($expectedKeys -join [char]0)) {
+         throw 'SAVE_JSON_FIELD_SET_MISMATCH'
+       }
+       if (-not ($saved.position -is [System.Array]) -or $saved.position.Count -ne 2 -or
+           -not ($saved.collected -is [System.Array]) -or $saved.collected.Count -ne 0 -or
+           $saved.version -isnot [int] -or $saved.version -ne 1 -or
+           $saved.position[0] -isnot [int] -or $saved.position[0] -ne 0 -or
+           $saved.position[1] -isnot [int] -or $saved.position[1] -ne 0 -or
+           $saved.turns -isnot [int] -or $saved.turns -ne 0 -or
+           $saved.status -isnot [string] -or $saved.status -cne 'PLAYING') {
+         throw 'SAVE_JSON_STATE_MISMATCH'
+       }
+       $semanticOk = ($statusText -match '(Saved on this computer|このPCに保存しました)')
+     
      } elseif ($targetName -match '^(Load|読込)') {
        $semanticOk = ($statusText -match 'ControlType\.Text:(LOST|失敗)(\r?\n|$)')
      } else { $semanticOk = $false }
