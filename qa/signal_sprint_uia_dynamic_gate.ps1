@@ -11,8 +11,10 @@ $expected = @{
  JP = @('開始 / 再挑戦 (R)','1手戻す (U)','保存 (Ctrl+S)','読込 (L)','English (J)')
 }
 $receipt = [ordered]@{
- schema = 'signal-sprint-dynamic-uia-v1'
+ schema = 'signal-sprint-dynamic-uia-v2'
  source_head = '1a349faa41663c417c40710140a4d50c79b62b78'
+ workflow_head = $null
+ actions_run_id = $null
  executable_sha256 = $null
  evidence = @()
  status = 'HOLD'
@@ -21,6 +23,12 @@ $receipt = [ordered]@{
 $process = $null
 $oldProfile = $env:USERPROFILE
 try {
+ $workflowHead = [string]$env:GITHUB_SHA
+ $actionsRunId = [string]$env:GITHUB_RUN_ID
+ if ($workflowHead -cnotmatch '^[a-f0-9]{40}$') { throw 'UIA_WORKFLOW_HEAD_INVALID' }
+ if ($actionsRunId -cnotmatch '^[1-9][0-9]*$') { throw 'UIA_ACTIONS_RUN_ID_INVALID' }
+ $receipt.workflow_head = $workflowHead
+ $receipt.actions_run_id = [long]$actionsRunId
  if (-not [Environment]::UserInteractive) { throw 'NO_INTERACTIVE_WINDOWS_DESKTOP' }
  if (-not (Test-Path -LiteralPath $ExePath -PathType Leaf)) { throw 'EXE_MISSING' }
  $receipt.executable_sha256 = (Get-FileHash -LiteralPath $ExePath -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -137,8 +145,31 @@ try {
      } elseif ($targetName -match '^(Undo|1手戻す)') {
        $semanticOk = ($statusText -match '(No move to undo|戻せる手がありません)')
      } elseif ($targetName -match '^(Save|保存)') {
-       $semanticOk = ($statusText -match '(Saved on this computer|このPCに保存しました)') -and
-         (Test-Path -LiteralPath (Join-Path $caseHome '.signal-sprint/save.json') -PathType Leaf)
+       $savePath = Join-Path $caseHome '.signal-sprint/save.json'
+       if (-not (Test-Path -LiteralPath $savePath -PathType Leaf)) {
+         throw 'SAVE_FILE_NOT_CREATED'
+       }
+       try {
+         $saved = Get-Content -LiteralPath $savePath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+       } catch {
+         throw 'SAVE_JSON_INVALID'
+       }
+       $actualKeys = @($saved.PSObject.Properties.Name | Sort-Object)
+       $expectedKeys = @('collected','position','status','turns','version')
+       if (($actualKeys -join [char]0) -cne ($expectedKeys -join [char]0)) {
+         throw 'SAVE_JSON_FIELD_SET_MISMATCH'
+       }
+       if (-not ($saved.position -is [System.Array]) -or $saved.position.Count -ne 2 -or
+           -not ($saved.collected -is [System.Array]) -or $saved.collected.Count -ne 0 -or
+           $saved.version -isnot [int] -or $saved.version -ne 1 -or
+           $saved.position[0] -isnot [int] -or $saved.position[0] -ne 0 -or
+           $saved.position[1] -isnot [int] -or $saved.position[1] -ne 0 -or
+           $saved.turns -isnot [int] -or $saved.turns -ne 0 -or
+           $saved.status -isnot [string] -or $saved.status -cne 'PLAYING') {
+         throw 'SAVE_JSON_STATE_MISMATCH'
+       }
+       $semanticOk = ($statusText -match '(Saved on this computer|このPCに保存しました)')
+     
      } elseif ($targetName -match '^(Load|読込)') {
        $semanticOk = ($statusText -match 'ControlType\.Text:(LOST|失敗)(\r?\n|$)')
      } else { $semanticOk = $false }
@@ -151,14 +182,31 @@ try {
    Remove-Item -LiteralPath $caseHome -Recurse -Force -ErrorAction SilentlyContinue
   }
  }
- # LOST must be positively visible through UIA. A title-only or screenshot-only
- # indication is not sufficient. Do not mark PASS until a deterministic LOST
- # fixture is available and the UIA tree actually exposes the LOST state.
+ # LOST must be observed in the exact Load case, then Start must leave LOST
+ # and expose the localized PLAYING state. Unrelated LOST nodes cannot satisfy this gate.
  foreach ($requiredLanguage in @('EN','JP')) {
-   $lostEvidence = @($receipt.evidence | Where-Object {
-     $_.language -eq $requiredLanguage -and @($_.lost_uia_nodes).Count -gt 0
+   $loadName = if ($requiredLanguage -eq 'EN') { 'Load (L)' } else { '読込 (L)' }
+   $loadEvidence = @($receipt.evidence | Where-Object {
+     $_.language -ceq $requiredLanguage -and $_.name -ceq $loadName
    })
-   if ($lostEvidence.Count -eq 0) { throw "LOST_UIA_NOT_OBSERVED:$requiredLanguage" }
+   if ($loadEvidence.Count -ne 1) { throw "LOAD_UIA_CASE_NOT_UNIQUE:$requiredLanguage" }
+   $lostToken = if ($requiredLanguage -eq 'EN') { 'ControlType.Text:LOST' } else { 'ControlType.Text:失敗' }
+   $loadLost = @($loadEvidence[0].lost_uia_nodes | Where-Object { [string]$_ -ceq $lostToken })
+   if ($loadLost.Count -eq 0) { throw "LOST_UIA_NOT_OBSERVED:$requiredLanguage" }
+
+   $startName = if ($requiredLanguage -eq 'EN') { 'Start / Retry (R)' } else { '開始 / 再挑戦 (R)' }
+   $startEvidence = @($receipt.evidence | Where-Object {
+     $_.language -ceq $requiredLanguage -and $_.name -ceq $startName
+   })
+   if ($startEvidence.Count -ne 1) { throw "START_UIA_CASE_NOT_UNIQUE:$requiredLanguage" }
+   $startLostBefore = @($startEvidence[0].uia_before | Where-Object { [string]$_ -ceq $lostToken })
+   $playingToken = if ($requiredLanguage -eq 'EN') { 'ControlType.Text:PLAYING' } else { 'ControlType.Text:プレイ中' }
+   $startPlayingAfter = @($startEvidence[0].uia_after | Where-Object { [string]$_ -ceq $playingToken })
+   $startLostAfter = @($startEvidence[0].uia_after | Where-Object { [string]$_ -ceq $lostToken })
+   if ($startLostBefore.Count -eq 0) { throw "START_LOST_PRECONDITION_NOT_OBSERVED:$requiredLanguage" }
+   if ($startPlayingAfter.Count -eq 0 -or $startLostAfter.Count -gt 0) {
+     throw "START_LOST_TO_PLAYING_TRANSITION_NOT_OBSERVED:$requiredLanguage"
+   }
  }
  if (@($receipt.evidence).Count -ne 10) { throw 'BILINGUAL_BUTTON_COVERAGE_INCOMPLETE' }
  $receipt.status = 'PASS'
