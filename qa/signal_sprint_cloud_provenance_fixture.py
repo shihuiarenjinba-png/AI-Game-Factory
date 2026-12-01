@@ -1261,7 +1261,6 @@ def assert_revision_preflight_fixture(results):
     results.append({"case": "revision preflight rejects malformed actual checkout head", "result": "PASS_REJECTED"})
 
     workflow = pathlib.Path(".github/workflows/signal-sprint-windows-uia-evidence.yml").read_text(encoding="utf-8")
-    assert_revision_preflight_fixture(results)
     revision_job = workflow.split("  cloud-revision-hold:", 1)[1].split("  completed-build-attestation:", 1)[0]
     fixture_job = workflow.split("  cloud-provenance-fixture:", 1)[1].split("  cloud-revision-hold:", 1)[0]
     completed_header = workflow.split("  completed-build-attestation:", 1)[1].split("    steps:", 1)[0]
@@ -1275,9 +1274,13 @@ def assert_revision_preflight_fixture(results):
     assert "if: always()" in readiness_header
     assert "cloud-revision-hold" not in readiness_header
     assert "needs.cloud-revision-hold.outputs.revision_included == 'true'" in physical_header
+    helper_source = pathlib.Path("qa/signal_sprint_revision_preflight.py").read_text(encoding="utf-8")
+    assert "HOLD_REVISION_NOT_IN_FROZEN_SOURCE" in helper_source and "GITHUB_OUTPUT" in helper_source
+    assert "return 0" in helper_source, "REVISION_HOLD_MUST_NOT_FAIL_HOSTED_JOB"
     results.append({"case": "revision preflight preserves exact-head evidence and holds physical UIA without failing cloud jobs", "result": "PASS_STATIC_ONLY"})
 
 def run_checks(results):
+    assert_revision_preflight_fixture(results)
     exe = b"synthetic-fixture-only-not-a-shipping-executable"
     digest = hashlib.sha256(exe).hexdigest()
     receipt = {"source_commit": SOURCE, "exe_sha256": digest, "build_run_url": f"https://github.com/{REPO}/actions/runs/123456"}
@@ -1552,8 +1555,8 @@ def run_checks(results):
         "physical build receipt required": "inputs.build_receipt_path != ''",
         "revision inclusion gate": "needs.cloud-revision-hold.outputs.revision_included == 'true'",
         "current QA branch gate": "github.ref == 'refs/heads/codex/signal-sprint-cloud-build-proof-20261123'",
-        "expected hold remains observable": "EXPECTED_PRODUCT_HOLD:",
-        "included revision path": "REVISION_INCLUDED:",
+        "revision helper command": "python3 qa/signal_sprint_revision_preflight.py",
+        "revision receipt output": "cloud-revision-preflight.json",
     }
     def assert_runner_gate_contract(candidate):
         revision_section = candidate.split("  cloud-revision-hold:", 1)[1].split("  bilingual-uia:", 1)[0]
