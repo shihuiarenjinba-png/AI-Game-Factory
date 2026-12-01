@@ -1211,7 +1211,7 @@ def assert_revision_preflight_fixture(results):
                 raise exception
             args = tuple(command[1:])
             if args == ("rev-parse", "HEAD"):
-                return subprocess.CompletedProcess(command, 0, actual_head + "\\n", "")
+                return subprocess.CompletedProcess(command, 0, actual_head, "")
             code, stdout = mapping.get(args, (0, ""))
             return subprocess.CompletedProcess(command, code, stdout, "")
         return runner
