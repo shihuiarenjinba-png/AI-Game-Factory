@@ -28,7 +28,7 @@ ARTIFACT_NAME = "signal-sprint-cloud-provenance-fixture"
 ARTIFACT_MEMBER = "cloud-provenance-fixture.json"
 SOURCE = "1a349faa41663c417c40710140a4d50c79b62b78"
 REFERENCE_WIN_LOSE_HEAD = "9ccd7ff4389b3ca0e45c8407d7369a00f4302cf2"
-SCHEMA = "signal-sprint-cloud-fixture-v13"
+SCHEMA = "signal-sprint-cloud-fixture-v14"
 SHA256 = re.compile(r"^[a-f0-9]{64}$")
 SHA40 = re.compile(r"^[a-f0-9]{40}$")
 ARTIFACT_DIGEST = re.compile(r"^sha256:[a-f0-9]{64}$")
@@ -36,9 +36,9 @@ MAX_ARTIFACT_BYTES = 8 * 1024 * 1024
 MAX_JSON_BYTES = 1024 * 1024
 PASS_RESULTS = {"PASS_SYNTHETIC", "PASS_REJECTED", "PASS_STATIC_ONLY"}
 MINIMUM_RESULT_COUNTS = {
-    "PASS_SYNTHETIC": 13,
-    "PASS_REJECTED": 378,
-    "PASS_STATIC_ONLY": 149,
+    "PASS_SYNTHETIC": 14,
+    "PASS_REJECTED": 414,
+    "PASS_STATIC_ONLY": 155,
 }
 
 SOURCE_HASH_PATHS = {
@@ -52,6 +52,7 @@ SOURCE_HASH_PATHS = {
     "gdk_current_source_intake_source_sha256": "qa/signal_sprint_gdk_current_source_intake.py",
     "gdk_current_source_intake_test_source_sha256": "products/signal-sprint/tests/test_gdk_current_source_intake.py",
     "cloud_build_workflow_source_sha256": ".github/workflows/signal-sprint-cloud-build-proof.yml",
+    "revision_preflight_source_sha256": "qa/signal_sprint_revision_preflight.py",
 }
 
 REQUIRED_CASES = {
@@ -77,6 +78,7 @@ REQUIRED_CASES = {
     "Windows UIA binding guard UIA preflight current workflow-head binding",
     "Windows UIA binding guard UIA preflight current Actions run-ID binding",
     "Windows-host PowerShell parser validates UIA gate without launching GUI",
+    "revision preflight preserves exact-head evidence and holds physical UIA without failing cloud jobs",
 }
 
 

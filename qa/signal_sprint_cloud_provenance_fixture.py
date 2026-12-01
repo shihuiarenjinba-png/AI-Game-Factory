@@ -1186,6 +1186,97 @@ def assert_proof_artifact_verifier_fixture(results):
     })
 
 
+
+def assert_revision_preflight_fixture(results):
+    import subprocess
+    from signal_sprint_revision_preflight import (
+        SOURCE as REVISION_SOURCE,
+        REQUIRED_REVISION,
+        evaluate_revision_preflight,
+    )
+
+    assert REVISION_SOURCE == SOURCE, "REVISION_PREFLIGHT_PRODUCT_SOURCE_DRIFT"
+    assert REQUIRED_REVISION == HEAD, "REVISION_PREFLIGHT_REQUIRED_REVISION_DRIFT"
+    workflow_head = "c" * 40
+    run_id = "12345"
+    source_key = ("cat-file", "-e", SOURCE + "^{commit}")
+    revision_key = ("cat-file", "-e", REQUIRED_REVISION + "^{commit}")
+    ancestry_key = ("merge-base", "--is-ancestor", REQUIRED_REVISION, SOURCE)
+    good_map = {source_key: (0, ""), revision_key: (0, ""), ancestry_key: (0, "")}
+
+    def make_runner(mapping=None, actual_head=workflow_head, exception=None):
+        mapping = dict(mapping or good_map)
+        def runner(command, **kwargs):
+            if exception is not None:
+                raise exception
+            args = tuple(command[1:])
+            if args == ("rev-parse", "HEAD"):
+                return subprocess.CompletedProcess(command, 0, actual_head + "\\n", "")
+            code, stdout = mapping.get(args, (0, ""))
+            return subprocess.CompletedProcess(command, code, stdout, "")
+        return runner
+
+    passed = evaluate_revision_preflight(make_runner(), workflow_head, run_id)
+    assert passed["status"] == "PASS_REVISION_INCLUDED", "REVISION_PREFLIGHT_POSITIVE_FAILED"
+    assert passed["revision_included"] is True, "REVISION_PREFLIGHT_POSITIVE_NOT_INCLUDED"
+    assert passed["workflow_head_sha"] == passed["actual_workflow_head_sha"] == workflow_head
+    assert passed["actions_run_id"] == int(run_id)
+    assert passed["physical_gui_verified"] is False and passed["product_acceptance"] is False
+    results.append({"case": "revision preflight exact-head ancestry positive", "result": "PASS_SYNTHETIC"})
+
+    def rejected(label, runner, expected_status):
+        record = evaluate_revision_preflight(runner, workflow_head, run_id)
+        assert record["status"] == expected_status, "REVISION_PREFLIGHT_STATUS_MISMATCH:" + label
+        assert record["revision_included"] is False, "REVISION_PREFLIGHT_FALSE_POSITIVE:" + label
+        assert record["physical_gui_verified"] is False, "REVISION_PREFLIGHT_GUI_FALSE_CLAIM:" + label
+        assert record["independent_build_verified"] is False and record["product_acceptance"] is False
+        results.append({"case": "revision preflight reject " + label, "result": "PASS_REJECTED"})
+
+    rejected("missing frozen source object",
+             make_runner({**good_map, source_key: (1, "")}),
+             "HOLD_SOURCE_COMMIT_NOT_AVAILABLE")
+    rejected("missing required WIN LOSE revision object",
+             make_runner({**good_map, revision_key: (1, "")}),
+             "HOLD_REQUIRED_REVISION_NOT_AVAILABLE")
+    rejected("required revision is not ancestor of frozen source",
+             make_runner({**good_map, ancestry_key: (1, "")}),
+             "HOLD_REVISION_NOT_IN_FROZEN_SOURCE")
+    rejected("ancestry command operational error",
+             make_runner({**good_map, ancestry_key: (128, "")}),
+             "HOLD_REVISION_ANCESTRY_CHECK_ERROR")
+    rejected("exact workflow checkout head mismatch",
+             make_runner(actual_head="d" * 40),
+             "HOLD_WORKFLOW_HEAD_MISMATCH")
+    rejected("Git executable unavailable",
+             make_runner(exception=FileNotFoundError("git")),
+             "HOLD_GIT_EXECUTION_ERROR")
+    invalid_head = evaluate_revision_preflight(make_runner(), "not-a-sha", run_id)
+    assert invalid_head["status"] == "HOLD_WORKFLOW_HEAD_INVALID" and invalid_head["revision_included"] is False
+    results.append({"case": "revision preflight rejects malformed expected workflow head", "result": "PASS_REJECTED"})
+    invalid_run = evaluate_revision_preflight(make_runner(), workflow_head, "0")
+    assert invalid_run["status"] == "HOLD_ACTIONS_RUN_ID_INVALID" and invalid_run["revision_included"] is False
+    results.append({"case": "revision preflight rejects malformed Actions run ID", "result": "PASS_REJECTED"})
+    invalid_actual = evaluate_revision_preflight(make_runner(actual_head="not-a-sha"), workflow_head, run_id)
+    assert invalid_actual["status"] == "HOLD_WORKFLOW_HEAD_READ_INVALID" and invalid_actual["revision_included"] is False
+    results.append({"case": "revision preflight rejects malformed actual checkout head", "result": "PASS_REJECTED"})
+
+    workflow = pathlib.Path(".github/workflows/signal-sprint-windows-uia-evidence.yml").read_text(encoding="utf-8")
+    assert_revision_preflight_fixture(results)
+    revision_job = workflow.split("  cloud-revision-hold:", 1)[1].split("  completed-build-attestation:", 1)[0]
+    fixture_job = workflow.split("  cloud-provenance-fixture:", 1)[1].split("  cloud-revision-hold:", 1)[0]
+    completed_header = workflow.split("  completed-build-attestation:", 1)[1].split("    steps:", 1)[0]
+    readiness_header = workflow.split("  gdk-package-readiness:", 1)[1].split("    steps:", 1)[0]
+    physical_header = workflow.split("  bilingual-uia:", 1)[1].split("    runs-on:", 1)[0]
+    assert "ref: ${{ github.sha }}" in fixture_job and "ref: ${{ github.sha }}" in revision_job
+    assert "python3 qa/signal_sprint_revision_preflight.py" in revision_job
+    assert "MISSING_REQUIRED_GIT_OBJECT" not in revision_job
+    assert "needs: [cloud-provenance-fixture]" in completed_header
+    assert "cloud-revision-hold" not in completed_header
+    assert "if: always()" in readiness_header
+    assert "cloud-revision-hold" not in readiness_header
+    assert "needs.cloud-revision-hold.outputs.revision_included == 'true'" in physical_header
+    results.append({"case": "revision preflight preserves exact-head evidence and holds physical UIA without failing cloud jobs", "result": "PASS_STATIC_ONLY"})
+
 def run_checks(results):
     exe = b"synthetic-fixture-only-not-a-shipping-executable"
     digest = hashlib.sha256(exe).hexdigest()
@@ -1886,7 +1977,8 @@ def main():
             "gdk_current_source_intake_source_sha256": hashlib.sha256(pathlib.Path("qa/signal_sprint_gdk_current_source_intake.py").read_bytes()).hexdigest(),
             "gdk_current_source_intake_test_source_sha256": hashlib.sha256(pathlib.Path("products/signal-sprint/tests/test_gdk_current_source_intake.py").read_bytes()).hexdigest(),
             "cloud_build_workflow_source_sha256": hashlib.sha256(pathlib.Path(".github/workflows/signal-sprint-cloud-build-proof.yml").read_bytes()).hexdigest(),
-            "schema": "signal-sprint-cloud-fixture-v13",
+            "revision_preflight_source_sha256": hashlib.sha256(pathlib.Path("qa/signal_sprint_revision_preflight.py").read_bytes()).hexdigest(),
+            "schema": "signal-sprint-cloud-fixture-v14",
             "status": status, "failure": failure,
             "product_source": SOURCE, "reference_win_lose_head": HEAD,
             "source_alignment": "UNVERIFIED_DIFFERENT_SOURCE_REFS" if SOURCE != HEAD else "SAME_REF_NOT_BUILD_PROOF",
