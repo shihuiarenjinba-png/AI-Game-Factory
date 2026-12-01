@@ -68,6 +68,22 @@ def assert_gate_contract(gate):
         "$receipt.actions_run_id = [long]$actionsRunId",
     ):
         assert token in gate, "UIA_RUNTIME_LOST_TRANSITION_ASSERTION_MISSING:" + token
+    save_marker = "} elseif ($targetName -match '^(Save|保存)') {"
+    load_marker = "} elseif ($targetName -match '^(Load|読込)') {"
+    assert save_marker in gate and load_marker in gate, "UIA_SAVE_BRANCH_MISSING"
+    save_block = gate.split(save_marker, 1)[1].split(load_marker, 1)[0]
+    for token in (
+        "SAVE_FILE_NOT_CREATED",
+        "$saved = Get-Content -LiteralPath $savePath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop",
+        "SAVE_JSON_INVALID",
+        "$expectedKeys = @('collected','position','status','turns','version')",
+        "SAVE_JSON_FIELD_SET_MISMATCH",
+        "$saved.position -is [System.Array]",
+        "$saved.collected -is [System.Array]",
+        "SAVE_JSON_STATE_MISMATCH",
+        "$saved.status -cne 'PLAYING'",
+    ):
+        assert token in save_block, "UIA_SAVE_JSON_ASSERTION_MISSING:" + token
 
 
 def validate_uia_receipt(receipt, expected_exe_sha, expected_source, expected_workflow_head, expected_actions_run_id):
@@ -1800,7 +1816,25 @@ def run_checks(results):
                       "ACTION_SEMANTIC_STATE_NOT_OBSERVABLE", "side_effect_verified",
                       "GetCurrentPattern", "Invoke()", "lost_uia_nodes"):
         assert assertion in gate, "UIA_ASSERTION_MISSING:" + assertion
-    results.append({"case": "dynamic UIA semantic assertions present", "result": "PASS_STATIC_ONLY"})
+    save_guards = {
+        "save file creation": "SAVE_FILE_NOT_CREATED",
+        "save JSON parse": "SAVE_JSON_INVALID",
+        "exact save field set": "SAVE_JSON_FIELD_SET_MISMATCH",
+        "save initial position": "$saved.position -is [System.Array]",
+        "save empty collected cells": "$saved.collected -is [System.Array]",
+        "save version": "$saved.version -isnot [int]",
+        "save turn count": "$saved.turns -isnot [int]",
+        "save PLAYING state": "SAVE_JSON_STATE_MISMATCH",
+    }
+    for label, token in save_guards.items():
+        assert token in gate, "UIA_SAVE_JSON_ASSERTION_MISSING:" + label
+        changed = gate.replace(token, "REMOVED_BY_FIXTURE", 1)
+        assert changed != gate, "SAVE_JSON_MUTATION_NO_EFFECT:" + label
+        results.append(negative(
+            "Save JSON assertion mutation reject " + label,
+            lambda candidate=changed: assert_gate_contract(candidate),
+        ))
+    results.append({"case": "dynamic UIA semantic and saved-state assertions present", "result": "PASS_STATIC_ONLY"})
 def main():
     results = []
     status = "FAIL"
