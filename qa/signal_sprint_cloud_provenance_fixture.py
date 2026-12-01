@@ -80,8 +80,17 @@ def assert_gate_contract(gate):
         "SAVE_JSON_FIELD_SET_MISMATCH",
         "$saved.position -is [System.Array]",
         "$saved.collected -is [System.Array]",
-        "SAVE_JSON_STATE_MISMATCH",
+        "$saved.version -isnot [int]",
+        "$saved.version -ne 1",
+        "$saved.position[0] -isnot [int]",
+        "$saved.position[0] -ne 0",
+        "$saved.position[1] -isnot [int]",
+        "$saved.position[1] -ne 0",
+        "$saved.turns -isnot [int]",
+        "$saved.turns -ne 0",
+        "$saved.status -isnot [string]",
         "$saved.status -cne 'PLAYING'",
+        "SAVE_JSON_STATE_MISMATCH",
     ):
         assert token in save_block, "UIA_SAVE_JSON_ASSERTION_MISSING:" + token
 
@@ -1822,9 +1831,18 @@ def run_checks(results):
         "exact save field set": "SAVE_JSON_FIELD_SET_MISMATCH",
         "save initial position": "$saved.position -is [System.Array]",
         "save empty collected cells": "$saved.collected -is [System.Array]",
-        "save version": "$saved.version -isnot [int]",
-        "save turn count": "$saved.turns -isnot [int]",
-        "save PLAYING state": "SAVE_JSON_STATE_MISMATCH",
+        "save version type": "$saved.version -isnot [int]",
+        "save version value": "$saved.version -ne 1",
+        "save position x type": "$saved.position[0] -isnot [int]",
+        "save position x value": "$saved.position[0] -ne 0",
+        "save position y type": "$saved.position[1] -isnot [int]",
+        "save position y value": "$saved.position[1] -ne 0",
+        "save collected array": "$saved.collected -is [System.Array]",
+        "save turn count type": "$saved.turns -isnot [int]",
+        "save turn count value": "$saved.turns -ne 0",
+        "save status type": "$saved.status -isnot [string]",
+        "save PLAYING state": "$saved.status -cne 'PLAYING'",
+        "save state failure guard": "SAVE_JSON_STATE_MISMATCH",
     }
     for label, token in save_guards.items():
         assert token in gate, "UIA_SAVE_JSON_ASSERTION_MISSING:" + label
