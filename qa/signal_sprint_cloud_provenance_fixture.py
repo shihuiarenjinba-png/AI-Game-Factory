@@ -1852,7 +1852,8 @@ def run_checks(results):
             "Save JSON assertion mutation reject " + label,
             lambda candidate=changed: assert_gate_contract(candidate),
         ))
-    results.append({"case": "dynamic UIA semantic and saved-state assertions present", "result": "PASS_STATIC_ONLY"})
+    results.append({"case": "dynamic UIA semantic assertions present", "result": "PASS_STATIC_ONLY"})
+    results.append({"case": "Save UIA exact v1 snapshot assertions present", "result": "PASS_STATIC_ONLY"})
 def main():
     results = []
     status = "FAIL"
