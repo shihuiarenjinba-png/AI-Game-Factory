@@ -1546,6 +1546,7 @@ def run_checks(results):
         "output file binding": "GITHUB_OUTPUT",
         "hosted dependency": "needs: [cloud-provenance-fixture, cloud-revision-hold, completed-build-attestation]",
         "fixture result gate": "needs.cloud-provenance-fixture.result == 'success'",
+        "workflow dispatch event gate": "github.event_name == 'workflow_dispatch'",
         "exact dispatch head": "inputs.expected_head == github.sha",
         "explicit physical UIA request": "inputs.run_physical_uia == true",
         "completed build attestation result": "needs.completed-build-attestation.outputs.attestation_status == 'PASS_INDEPENDENT_BUILD_ONLY'",
@@ -1563,7 +1564,7 @@ def run_checks(results):
         physical_header = candidate.split("  bilingual-uia:", 1)[1].split("    runs-on:", 1)[0]
         for label, token in runner_gate_tokens.items():
             section = physical_header if label in {
-                "hosted dependency", "fixture result gate", "exact dispatch head", "explicit physical UIA request",
+                "hosted dependency", "fixture result gate", "workflow dispatch event gate", "exact dispatch head", "explicit physical UIA request",
                 "completed build attestation result", "physical EXE path required",
                 "physical EXE SHA required", "physical EXE SHA must equal completed attestation", "physical build receipt required",
                 "revision inclusion gate", "current QA branch gate"
@@ -1596,6 +1597,7 @@ def run_checks(results):
         results.append(negative("physical UIA runner gate mutation reject " + label,
                                 lambda candidate=changed: assert_runner_gate_contract(candidate)))
     results.append({"case": "physical UIA runner gated by hosted exact-head revision preflight", "result": "PASS_STATIC_ONLY"})
+    results.append({"case": "physical UIA runner is dispatch-only and cannot run on push", "result": "PASS_STATIC_ONLY"})
     results.append({"case": "physical UIA runner requires exact completed-attestation EXE SHA before runner allocation", "result": "PASS_STATIC_ONLY"})
     # A known functional/revision HOLD must not suppress cloud build attestation
     # or the read-only GDK delivery-readiness report. These are separate gates:
