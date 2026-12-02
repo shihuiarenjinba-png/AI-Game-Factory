@@ -108,6 +108,26 @@ def assert_independent_verifier_with_mock_api(results):
                 module.verify(c, exe_path, "mock-token", fetch=make_fetch(r, a, z))))
         exe_path.write_bytes(exe)
 
+def assert_exact_head_ancestry(expected_head):
+    """Verify the checked-out commit contains both immutable source and UX revision."""
+    import subprocess
+    def git(*args):
+        proc = subprocess.run(["git", *args], text=True, capture_output=True)
+        if proc.returncode != 0:
+            raise AssertionError("GIT_PROVENANCE_CHECK_FAILED:" + " ".join(args) + ":" + proc.stderr.strip())
+        return proc.stdout.strip()
+    actual = git("rev-parse", "HEAD")
+    assert re.fullmatch(r"[a-f0-9]{40}", expected_head or ""), "EXPECTED_HEAD_MISSING_OR_INVALID"
+    assert actual == expected_head, "CLOUD_CHECKOUT_NOT_EXACT_HEAD"
+    for label, ancestor in (("fixed product source", SOURCE), ("WIN_LOSE UX revision", HEAD)):
+        git("cat-file", "-e", ancestor + "^{commit}")
+        proc = subprocess.run(["git", "merge-base", "--is-ancestor", ancestor, actual],
+                              text=True, capture_output=True)
+        assert proc.returncode == 0, "REVISION_NOT_INCLUDED:" + label + ":" + ancestor
+    return {"actual_head": actual, "fixed_source_ancestor": SOURCE,
+            "win_lose_revision_ancestor": HEAD, "ancestry_verified": True}
+
+
 def run_checks(results):
     exe = b"synthetic-fixture-only-not-a-shipping-executable"
     digest = hashlib.sha256(exe).hexdigest()
@@ -250,6 +270,9 @@ def main():
         actions_run_id = os.environ.get("ACTIONS_RUN_ID")
         if actions_run_id is not None:
             assert re.fullmatch(r"[1-9][0-9]*", actions_run_id), "ACTIONS_RUN_ID_INVALID"
+        ancestry = assert_exact_head_ancestry(expected_head) if expected_head is not None else None
+        if ancestry is not None:
+            results.append({"case": "exact checkout and immutable source/revision ancestry", "result": "PASS_GIT_OBJECT_VERIFIED", **ancestry})
         run_checks(results)
         status = "PASS"
     except Exception as exc:
