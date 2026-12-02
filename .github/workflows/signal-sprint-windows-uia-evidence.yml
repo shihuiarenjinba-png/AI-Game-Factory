@@ -39,10 +39,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # PR workflows default to a synthetic merge commit and depth=1.
+          # Attest the immutable PR head commit with full ancestry instead.
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - name: Assert exact-head cloud checkout
         env:
-          EXPECTED_HEAD: ${{ github.sha }}
+          EXPECTED_HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
         run: |
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD" || { echo 'CLOUD_EXACT_HEAD_MISMATCH'; exit 1; }
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
