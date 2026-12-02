@@ -54,7 +54,7 @@ jobs:
           fi
       - name: Run synthetic provenance and JA/EN static contract checks
         env:
-          EXPECTED_HEAD: ${{ github.sha }}
+          EXPECTED_HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
           ACTIONS_RUN_ID: ${{ github.run_id }}
         run: python3 qa/signal_sprint_cloud_provenance_fixture.py
       - name: Upload cloud fixture evidence
