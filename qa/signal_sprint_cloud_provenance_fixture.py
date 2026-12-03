@@ -9,6 +9,7 @@ import traceback
 from urllib.parse import urlsplit
 
 REPO = "shihuiarenjinba-png/AI-Game-Factory"
+PR30 = "a377043d3c9ab0c71d9a100cdb841dd7000313b9"
 SOURCE = "1a349faa41663c417c40710140a4d50c79b62b78"
 HEAD = "9ccd7ff4389b3ca0e45c8407d7369a00f4302cf2"
 BUTTONS = {
@@ -119,12 +120,18 @@ def assert_exact_head_ancestry(expected_head):
     actual = git("rev-parse", "HEAD")
     assert re.fullmatch(r"[a-f0-9]{40}", expected_head or ""), "EXPECTED_HEAD_MISSING_OR_INVALID"
     assert actual == expected_head, "CLOUD_CHECKOUT_NOT_EXACT_HEAD"
-    for label, ancestor in (("fixed product source", SOURCE), ("WIN_LOSE UX revision", HEAD)):
+    # Preserve immutable PR30 and verify the full source lineage.
+    for label, ancestor, descendant in (
+        ("PR30 fixed source", PR30, SOURCE),
+        ("fixed product source", SOURCE, actual),
+        ("WIN_LOSE UX revision", HEAD, actual),
+    ):
         git("cat-file", "-e", ancestor + "^{commit}")
-        proc = subprocess.run(["git", "merge-base", "--is-ancestor", ancestor, actual],
+        proc = subprocess.run(["git", "merge-base", "--is-ancestor", ancestor, descendant],
                               text=True, capture_output=True)
         assert proc.returncode == 0, "REVISION_NOT_INCLUDED:" + label + ":" + ancestor
-    return {"actual_head": actual, "fixed_source_ancestor": SOURCE,
+    return {"actual_head": actual, "pr30_fixed_source": PR30,
+            "pr30_to_product_source_verified": True, "fixed_source_ancestor": SOURCE,
             "win_lose_revision_ancestor": HEAD, "ancestry_verified": True}
 
 
@@ -288,8 +295,10 @@ def main():
             "uia_gate_source_sha256": hashlib.sha256(pathlib.Path("qa/signal_sprint_uia_dynamic_gate.ps1").read_bytes()).hexdigest(),
             "schema": "signal-sprint-cloud-fixture-v2",
             "status": status, "failure": failure,
-            "product_source": SOURCE, "reference_win_lose_head": HEAD,
-            "source_alignment": "UNVERIFIED_DIFFERENT_SOURCE_REFS" if SOURCE != HEAD else "SAME_REF_NOT_BUILD_PROOF",
+            "pr30_fixed_source": PR30, "product_source": SOURCE, "reference_win_lose_head": HEAD,
+            "source_alignment": ("VERIFIED_PR30_TO_PRODUCT_AND_UX_ANCESTRY"
+                                 if ancestry is not None and ancestry.get("pr30_to_product_source_verified")
+                                 else "UNVERIFIED"),
             "functional_gate": "HOLD_REAL_WINDOWS_UIA",
             "delivery_gate": "HOLD_GDK_PACKAGE",
             "independent_build_verified": False, "physical_gui_verified": False,
