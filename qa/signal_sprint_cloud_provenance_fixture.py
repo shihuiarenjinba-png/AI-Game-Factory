@@ -9,6 +9,7 @@ import traceback
 from urllib.parse import urlsplit
 
 REPO = "shihuiarenjinba-png/AI-Game-Factory"
+PR30 = "a377043d3c9ab0c71d9a100cdb841dd7000313b9"
 SOURCE = "1a349faa41663c417c40710140a4d50c79b62b78"
 HEAD = "9ccd7ff4389b3ca0e45c8407d7369a00f4302cf2"
 BUTTONS = {
@@ -107,6 +108,32 @@ def assert_independent_verifier_with_mock_api(results):
             results.append(negative("mock API " + label, lambda c=candidate, r=run_obj, a=art_obj, z=zipped:
                 module.verify(c, exe_path, "mock-token", fetch=make_fetch(r, a, z))))
         exe_path.write_bytes(exe)
+
+def assert_exact_head_ancestry(expected_head):
+    """Verify the checked-out commit contains both immutable source and UX revision."""
+    import subprocess
+    def git(*args):
+        proc = subprocess.run(["git", *args], text=True, capture_output=True)
+        if proc.returncode != 0:
+            raise AssertionError("GIT_PROVENANCE_CHECK_FAILED:" + " ".join(args) + ":" + proc.stderr.strip())
+        return proc.stdout.strip()
+    actual = git("rev-parse", "HEAD")
+    assert re.fullmatch(r"[a-f0-9]{40}", expected_head or ""), "EXPECTED_HEAD_MISSING_OR_INVALID"
+    assert actual == expected_head, "CLOUD_CHECKOUT_NOT_EXACT_HEAD"
+    # Preserve immutable PR30 and verify the full source lineage.
+    for label, ancestor, descendant in (
+        ("PR30 fixed source", PR30, SOURCE),
+        ("fixed product source", SOURCE, actual),
+        ("WIN_LOSE UX revision", HEAD, actual),
+    ):
+        git("cat-file", "-e", ancestor + "^{commit}")
+        proc = subprocess.run(["git", "merge-base", "--is-ancestor", ancestor, descendant],
+                              text=True, capture_output=True)
+        assert proc.returncode == 0, "REVISION_NOT_INCLUDED:" + label + ":" + ancestor
+    return {"actual_head": actual, "pr30_fixed_source": PR30,
+            "pr30_to_product_source_verified": True, "fixed_source_ancestor": SOURCE,
+            "win_lose_revision_ancestor": HEAD, "ancestry_verified": True}
+
 
 def run_checks(results):
     exe = b"synthetic-fixture-only-not-a-shipping-executable"
@@ -250,6 +277,9 @@ def main():
         actions_run_id = os.environ.get("ACTIONS_RUN_ID")
         if actions_run_id is not None:
             assert re.fullmatch(r"[1-9][0-9]*", actions_run_id), "ACTIONS_RUN_ID_INVALID"
+        ancestry = assert_exact_head_ancestry(expected_head) if expected_head is not None else None
+        if ancestry is not None:
+            results.append({"case": "exact checkout and immutable source/revision ancestry", "result": "PASS_GIT_OBJECT_VERIFIED", **ancestry})
         run_checks(results)
         status = "PASS"
     except Exception as exc:
@@ -265,8 +295,10 @@ def main():
             "uia_gate_source_sha256": hashlib.sha256(pathlib.Path("qa/signal_sprint_uia_dynamic_gate.ps1").read_bytes()).hexdigest(),
             "schema": "signal-sprint-cloud-fixture-v2",
             "status": status, "failure": failure,
-            "product_source": SOURCE, "reference_win_lose_head": HEAD,
-            "source_alignment": "UNVERIFIED_DIFFERENT_SOURCE_REFS" if SOURCE != HEAD else "SAME_REF_NOT_BUILD_PROOF",
+            "pr30_fixed_source": PR30, "product_source": SOURCE, "reference_win_lose_head": HEAD,
+            "source_alignment": ("VERIFIED_PR30_TO_PRODUCT_AND_UX_ANCESTRY"
+                                 if ancestry is not None and ancestry.get("pr30_to_product_source_verified")
+                                 else "UNVERIFIED"),
             "functional_gate": "HOLD_REAL_WINDOWS_UIA",
             "delivery_gate": "HOLD_GDK_PACKAGE",
             "independent_build_verified": False, "physical_gui_verified": False,
