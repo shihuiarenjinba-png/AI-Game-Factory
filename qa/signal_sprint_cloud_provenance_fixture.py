@@ -60,13 +60,14 @@ def assert_independent_verifier_with_mock_api(results):
     exe = b"synthetic-test-exe-only"
     sha = hashlib.sha256(exe).hexdigest()
     run_id, artifact_id, member = 123456, 789012, "build/SignalSprint.exe"
+    build_commit = "b" * 40
     url = f"https://github.com/{REPO}/actions/runs/{run_id}"
-    receipt = {"source_commit": SOURCE, "exe_sha256": sha, "build_run_url": url,
+    receipt = {"source_commit": SOURCE, "build_commit": build_commit, "ux_revision": HEAD, "exe_sha256": sha, "build_run_url": url,
                "artifact_id": artifact_id, "artifact_exe_path": member}
     run = {"id": run_id, "repository": {"full_name": REPO},
-           "status": "completed", "conclusion": "success", "head_sha": SOURCE}
+           "status": "completed", "conclusion": "success", "head_sha": build_commit}
     artifact = {"id": artifact_id, "expired": False,
-                "workflow_run": {"id": run_id, "head_sha": SOURCE}}
+                "workflow_run": {"id": run_id, "head_sha": build_commit}}
     def archive_for(data):
         output = io.BytesIO()
         with zipfile.ZipFile(output, "w") as z:
@@ -75,6 +76,9 @@ def assert_independent_verifier_with_mock_api(results):
     archive = archive_for(exe)
     def make_fetch(run_obj, artifact_obj, zip_bytes):
         def fetch(url, token, accept="application/vnd.github+json"):
+            if url.startswith(f"{module.API}/compare/"):
+                base = url.split("/compare/",1)[1].split("...",1)[0]
+                return json.dumps({"status":"ahead","merge_base_commit":{"sha":base}}).encode()
             if url == f"{module.API}/actions/runs/{run_id}":
                 return json.dumps(run_obj).encode()
             if url == f"{module.API}/actions/artifacts/{artifact_id}":
@@ -93,9 +97,9 @@ def assert_independent_verifier_with_mock_api(results):
         results.append({"case": "mock API run/artifact/EXE positive", "result": "PASS_SYNTHETIC"})
         mutations = [
             ("failed build run", receipt, {**run, "conclusion": "failure"}, artifact, archive, exe),
-            ("wrong run source", receipt, {**run, "head_sha": HEAD}, artifact, archive, exe),
+            ("wrong run build commit", receipt, {**run, "head_sha": HEAD}, artifact, archive, exe),
             ("artifact belongs to other run", receipt, run, {**artifact, "workflow_run": {"id": run_id + 1, "head_sha": SOURCE}}, archive, exe),
-            ("artifact source mismatch", receipt, run, {**artifact, "workflow_run": {"id": run_id, "head_sha": HEAD}}, archive, exe),
+            ("artifact build commit mismatch", receipt, run, {**artifact, "workflow_run": {"id": run_id, "head_sha": HEAD}}, archive, exe),
             ("tampered artifact EXE", receipt, run, artifact, archive_for(exe + b"tampered"), exe),
             ("tampered local EXE", receipt, run, artifact, archive, exe + b"tampered"),
             ("expired artifact", receipt, run, {**artifact, "expired": True}, archive, exe),
