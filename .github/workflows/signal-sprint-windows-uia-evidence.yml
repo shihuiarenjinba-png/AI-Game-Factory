@@ -1,7 +1,7 @@
 name: Signal Sprint Windows UIA evidence (GDK only)
 on:
   push:
-    branches: [codex/signal-sprint-uia-fixture-20261110]
+    branches: [codex/signal-sprint-cloud-provenance-exact-head-20261203]
     paths:
       - 'qa/signal_sprint_cloud_provenance_fixture.py'
       - 'qa/signal_sprint_independent_build_verify.py'
@@ -66,7 +66,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
   bilingual-uia:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/signal-sprint-uia-fixture-20261110'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/signal-sprint-cloud-provenance-exact-head-20261203'
     runs-on: [self-hosted, Windows, interactive-desktop, signal-sprint-gdk]
     timeout-minutes: 25
     steps:
