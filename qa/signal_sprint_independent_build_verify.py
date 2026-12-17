@@ -13,6 +13,8 @@ import zipfile
 
 REPO = "shihuiarenjinba-png/AI-Game-Factory"
 SOURCE = "1a349faa41663c417c40710140a4d50c79b62b78"
+UX_REVISION = "9ccd7ff4389b3ca0e45c8407d7369a00f4302cf2"
+COMMIT = re.compile(r"^[0-9a-f]{40}$")
 API = "https://api.github.com/repos/" + REPO
 SHA = re.compile(r"^[0-9a-f]{64}$")
 RUN = re.compile(r"^https://github\.com/" + REPO + r"/actions/runs/([1-9][0-9]*)$")
@@ -42,6 +44,9 @@ def verify(receipt, exe_path, token, fetch=get):
     match = RUN.fullmatch(receipt["build_run_url"])
     require(match is not None, "RUN_URL_INVALID")
     run_id = int(match.group(1))
+    build_commit = receipt.get("build_commit")
+    require(isinstance(build_commit, str) and COMMIT.fullmatch(build_commit), "BUILD_COMMIT_INVALID")
+    require(receipt.get("ux_revision") == UX_REVISION, "UX_REVISION_MISMATCH")
     artifact_id = receipt.get("artifact_id")
     require(type(artifact_id) is int and artifact_id > 0, "ARTIFACT_ID_INVALID")
     member = receipt.get("artifact_exe_path")
@@ -52,11 +57,14 @@ def verify(receipt, exe_path, token, fetch=get):
     run = json.loads(fetch(f"{API}/actions/runs/{run_id}", token))
     require(run.get("id") == run_id and run.get("repository", {}).get("full_name") == REPO, "RUN_ID_OR_REPO_MISMATCH")
     require(run.get("status") == "completed" and run.get("conclusion") == "success", "RUN_NOT_SUCCESS")
-    require(run.get("head_sha") == SOURCE, "RUN_SOURCE_MISMATCH")
+    require(run.get("head_sha") == build_commit, "RUN_BUILD_COMMIT_MISMATCH")
+    for label, ancestor in (("product source", SOURCE), ("WIN/LOSE revision", UX_REVISION)):
+        comparison = json.loads(fetch(f"{API}/compare/{ancestor}...{build_commit}", token))
+        require(comparison.get("status") in ("ahead", "identical") and comparison.get("merge_base_commit", {}).get("sha") == ancestor, "BUILD_COMMIT_ANCESTRY_MISMATCH:" + label)
     artifact = json.loads(fetch(f"{API}/actions/artifacts/{artifact_id}", token))
     require(artifact.get("id") == artifact_id and not artifact.get("expired", True), "ARTIFACT_INVALID_OR_EXPIRED")
     require(artifact.get("workflow_run", {}).get("id") == run_id, "ARTIFACT_RUN_MISMATCH")
-    require(artifact.get("workflow_run", {}).get("head_sha") == SOURCE, "ARTIFACT_SOURCE_MISMATCH")
+    require(artifact.get("workflow_run", {}).get("head_sha") == build_commit, "ARTIFACT_BUILD_COMMIT_MISMATCH")
     archive = fetch(f"{API}/actions/artifacts/{artifact_id}/zip", token, "application/octet-stream")
     with zipfile.ZipFile(io.BytesIO(archive)) as z:
         names = z.namelist()
@@ -67,6 +75,7 @@ def verify(receipt, exe_path, token, fetch=get):
     require(artifact_digest == digest, "ARTIFACT_EXE_SHA_MISMATCH")
     return {"schema": "signal-sprint-independent-build-v1",
             "status": "PASS_INDEPENDENT_BUILD_ONLY", "product_source": SOURCE,
+            "build_commit": build_commit, "ux_revision": UX_REVISION,
             "run_id": run_id, "artifact_id": artifact_id,
             "artifact_exe_path": member, "exe_sha256": digest,
             "independent_build_verified": True, "physical_gui_verified": False}
