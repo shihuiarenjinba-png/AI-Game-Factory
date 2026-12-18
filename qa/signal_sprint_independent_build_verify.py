@@ -54,10 +54,28 @@ def verify(receipt, exe_path, token, fetch=get):
     exe = Path(exe_path).read_bytes()
     digest = hashlib.sha256(exe).hexdigest()
     require(digest == receipt["exe_sha256"].lower(), "LOCAL_EXE_SHA_MISMATCH")
+    workflow_id = receipt.get("build_workflow_id")
+    job_id = receipt.get("build_job_id")
+    job_name = receipt.get("build_job_name")
+    compiled_source = receipt.get("compiled_source_commit")
+    require(type(workflow_id) is int and workflow_id > 0, "BUILD_WORKFLOW_ID_INVALID")
+    require(type(job_id) is int and job_id > 0, "BUILD_JOB_ID_INVALID")
+    require(isinstance(job_name, str) and job_name.strip(), "BUILD_JOB_NAME_MISSING")
+    require(compiled_source == SOURCE, "COMPILED_SOURCE_COMMIT_MISMATCH")
     run = json.loads(fetch(f"{API}/actions/runs/{run_id}", token))
     require(run.get("id") == run_id and run.get("repository", {}).get("full_name") == REPO, "RUN_ID_OR_REPO_MISMATCH")
     require(run.get("status") == "completed" and run.get("conclusion") == "success", "RUN_NOT_SUCCESS")
     require(run.get("head_sha") == build_commit, "RUN_BUILD_COMMIT_MISMATCH")
+    require(run.get("workflow_id") == workflow_id, "BUILD_WORKFLOW_ID_MISMATCH")
+    jobs_payload = json.loads(fetch(f"{API}/actions/runs/{run_id}/jobs?per_page=100", token))
+    jobs = jobs_payload.get("jobs")
+    require(isinstance(jobs, list), "BUILD_JOBS_RESPONSE_INVALID")
+    matches = [job for job in jobs if job.get("id") == job_id]
+    require(len(matches) == 1, "BUILD_JOB_ID_NOT_UNIQUE_OR_MISSING")
+    job = matches[0]
+    require(job.get("run_id") == run_id and job.get("name") == job_name, "BUILD_JOB_IDENTITY_MISMATCH")
+    require(job.get("status") == "completed" and job.get("conclusion") == "success", "BUILD_JOB_NOT_SUCCESS")
+    require(job.get("head_sha") == build_commit, "BUILD_JOB_HEAD_SHA_MISMATCH")
     for label, ancestor in (("product source", SOURCE), ("WIN/LOSE revision", UX_REVISION)):
         comparison = json.loads(fetch(f"{API}/compare/{ancestor}...{build_commit}", token))
         require(comparison.get("status") in ("ahead", "identical") and comparison.get("merge_base_commit", {}).get("sha") == ancestor, "BUILD_COMMIT_ANCESTRY_MISMATCH:" + label)
@@ -75,7 +93,9 @@ def verify(receipt, exe_path, token, fetch=get):
     require(artifact_digest == digest, "ARTIFACT_EXE_SHA_MISMATCH")
     return {"schema": "signal-sprint-independent-build-v1",
             "status": "PASS_INDEPENDENT_BUILD_ONLY", "product_source": SOURCE,
-            "build_commit": build_commit, "ux_revision": UX_REVISION,
+            "build_commit": build_commit, "compiled_source_commit": compiled_source,
+            "ux_revision": UX_REVISION, "workflow_id": workflow_id,
+            "job_id": job_id, "job_name": job_name,
             "run_id": run_id, "artifact_id": artifact_id,
             "artifact_exe_path": member, "exe_sha256": digest,
             "independent_build_verified": True, "physical_gui_verified": False}
