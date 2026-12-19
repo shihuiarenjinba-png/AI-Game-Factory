@@ -63,10 +63,10 @@ def assert_independent_verifier_with_mock_api(results):
     build_commit = "b" * 40
     url = f"https://github.com/{REPO}/actions/runs/{run_id}"
     receipt = {"source_commit": SOURCE, "build_commit": build_commit, "ux_revision": HEAD, "exe_sha256": sha, "build_run_url": url,
-               "artifact_id": artifact_id, "artifact_exe_path": member, "build_workflow_id": 418066260,
-               "build_job_id": 123789, "build_job_name": "build-signal-sprint", "compiled_source_commit": SOURCE}
+               "artifact_id": artifact_id, "artifact_exe_path": member, "build_workflow_id": 427222317,
+               "build_job_id": 123789, "build_job_name": "windows-frozen-source-exe", "compiled_source_commit": SOURCE}
     run = {"id": run_id, "repository": {"full_name": REPO},
-           "status": "completed", "conclusion": "success", "head_sha": build_commit, "workflow_id": 418066260}
+           "status": "completed", "conclusion": "success", "head_sha": build_commit, "workflow_id": 427222317}
     artifact = {"id": artifact_id, "expired": False,
                 "workflow_run": {"id": run_id, "head_sha": build_commit}}
     def archive_for(data):
@@ -75,7 +75,7 @@ def assert_independent_verifier_with_mock_api(results):
             z.writestr(member, data)
         return output.getvalue()
     archive = archive_for(exe)
-    good_jobs = {"jobs": [{"id": 123789, "run_id": run_id, "name": "build-signal-sprint", "status": "completed", "conclusion": "success", "head_sha": build_commit}]}
+    good_jobs = {"jobs": [{"id": 123789, "run_id": run_id, "name": "windows-frozen-source-exe", "status": "completed", "conclusion": "success", "head_sha": build_commit}]}
     def make_fetch(run_obj, artifact_obj, zip_bytes, jobs_obj=good_jobs):
         def fetch(url, token, accept="application/vnd.github+json"):
             if url.startswith(f"{module.API}/compare/"):
