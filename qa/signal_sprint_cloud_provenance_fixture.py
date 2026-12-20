@@ -129,9 +129,10 @@ def assert_independent_verifier_with_mock_api(results):
         for label, candidate in [
             ("missing build job", bad_jobs[0]),
             ("failed build job", bad_jobs[1]),
-            ("wrong build job head", bad_jobs[2]),
-            ("wrong build job name", bad_jobs[3]),
-            ("duplicate build job id", bad_jobs[4]),
+            ("in-progress build job", bad_jobs[2]),
+            ("wrong build job head", bad_jobs[3]),
+            ("wrong build job name", bad_jobs[4]),
+            ("duplicate build job id", bad_jobs[5]),
         ]:
             results.append(negative("mock API " + label, lambda j=candidate:
                 module.verify(receipt, exe_path, "mock-token", fetch=make_fetch(run, artifact, archive, j))))
