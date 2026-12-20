@@ -101,6 +101,8 @@ def assert_independent_verifier_with_mock_api(results):
         results.append({"case": "mock API run/artifact/EXE positive", "result": "PASS_SYNTHETIC"})
         mutations = [
             ("failed build run", receipt, {**run, "conclusion": "failure"}, artifact, archive, exe),
+            ("in-progress build run", receipt, {**run, "status": "in_progress", "conclusion": None}, artifact, archive, exe),
+            ("completed run without success conclusion", receipt, {**run, "status": "completed", "conclusion": None}, artifact, archive, exe),
             ("wrong run build commit", receipt, {**run, "head_sha": HEAD}, artifact, archive, exe),
             ("artifact belongs to other run", receipt, run, {**artifact, "workflow_run": {"id": run_id + 1, "head_sha": SOURCE}}, archive, exe),
             ("artifact build commit mismatch", receipt, run, {**artifact, "workflow_run": {"id": run_id, "head_sha": HEAD}}, archive, exe),
@@ -119,6 +121,7 @@ def assert_independent_verifier_with_mock_api(results):
         bad_jobs = [
             {"jobs": []},
             {"jobs": [{**good_jobs["jobs"][0], "conclusion": "failure"}]},
+            {"jobs": [{**good_jobs["jobs"][0], "status": "in_progress", "conclusion": None}]},
             {"jobs": [{**good_jobs["jobs"][0], "head_sha": HEAD}]},
             {"jobs": [{**good_jobs["jobs"][0], "name": "unrelated-job"}]},
             {"jobs": [{**good_jobs["jobs"][0]}, {**good_jobs["jobs"][0]}]},
