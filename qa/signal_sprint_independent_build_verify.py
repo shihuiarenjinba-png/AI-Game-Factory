@@ -14,6 +14,8 @@ import zipfile
 REPO = "shihuiarenjinba-png/AI-Game-Factory"
 SOURCE = "1a349faa41663c417c40710140a4d50c79b62b78"
 UX_REVISION = "9ccd7ff4389b3ca0e45c8407d7369a00f4302cf2"
+# This is the unsigned Windows prototype workflow, never an approved GDK builder.
+PROTOTYPE_WORKFLOW_PATH = ".github/workflows/game-signal-sprint-windows.yml"
 COMMIT = re.compile(r"^[0-9a-f]{40}$")
 API = "https://api.github.com/repos/" + REPO
 SHA = re.compile(r"^[0-9a-f]{64}$")
@@ -67,6 +69,12 @@ def verify(receipt, exe_path, token, fetch=get):
     require(run.get("status") == "completed" and run.get("conclusion") == "success", "RUN_NOT_SUCCESS")
     require(run.get("head_sha") == build_commit, "RUN_BUILD_COMMIT_MISMATCH")
     require(run.get("workflow_id") == workflow_id, "BUILD_WORKFLOW_ID_MISMATCH")
+    workflow = json.loads(fetch(f"{API}/actions/workflows/{workflow_id}", token))
+    workflow_path = receipt.get("build_workflow_path")
+    require(isinstance(workflow_path, str) and workflow_path, "BUILD_WORKFLOW_PATH_MISSING")
+    require(workflow.get("id") == workflow_id and workflow.get("path") == workflow_path,
+            "BUILD_WORKFLOW_PATH_IDENTITY_MISMATCH")
+    require(workflow_path != PROTOTYPE_WORKFLOW_PATH, "WINDOWS_EXE_PROTOTYPE_NOT_GDK_BUILD")
     jobs_payload = json.loads(fetch(f"{API}/actions/runs/{run_id}/jobs?per_page=100", token))
     jobs = jobs_payload.get("jobs")
     require(isinstance(jobs, list), "BUILD_JOBS_RESPONSE_INVALID")
@@ -95,7 +103,7 @@ def verify(receipt, exe_path, token, fetch=get):
             "status": "PASS_INDEPENDENT_BUILD_ONLY", "product_source": SOURCE,
             "build_commit": build_commit, "compiled_source_commit": compiled_source,
             "ux_revision": UX_REVISION, "workflow_id": workflow_id,
-            "job_id": job_id, "job_name": job_name,
+            "job_id": job_id, "job_name": job_name, "workflow_path": workflow_path,
             "run_id": run_id, "artifact_id": artifact_id,
             "artifact_exe_path": member, "exe_sha256": digest,
             "independent_build_verified": True, "physical_gui_verified": False}

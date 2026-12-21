@@ -64,9 +64,10 @@ def assert_independent_verifier_with_mock_api(results):
     url = f"https://github.com/{REPO}/actions/runs/{run_id}"
     receipt = {"source_commit": SOURCE, "build_commit": build_commit, "ux_revision": HEAD, "exe_sha256": sha, "build_run_url": url,
                "artifact_id": artifact_id, "artifact_exe_path": member, "build_workflow_id": 427222317,
-               "build_job_id": 123789, "build_job_name": "windows-frozen-source-exe", "compiled_source_commit": SOURCE}
+               "build_job_id": 123789, "build_job_name": "windows-frozen-source-exe", "build_workflow_path": ".github/workflows/signal-sprint-gdk-build.yml", "compiled_source_commit": SOURCE}
     run = {"id": run_id, "repository": {"full_name": REPO},
            "status": "completed", "conclusion": "success", "head_sha": build_commit, "workflow_id": 427222317}
+    workflow = {"id": 427222317, "path": ".github/workflows/signal-sprint-gdk-build.yml"}
     artifact = {"id": artifact_id, "expired": False,
                 "workflow_run": {"id": run_id, "head_sha": build_commit}}
     def archive_for(data):
@@ -76,11 +77,13 @@ def assert_independent_verifier_with_mock_api(results):
         return output.getvalue()
     archive = archive_for(exe)
     good_jobs = {"jobs": [{"id": 123789, "run_id": run_id, "name": "windows-frozen-source-exe", "status": "completed", "conclusion": "success", "head_sha": build_commit}]}
-    def make_fetch(run_obj, artifact_obj, zip_bytes, jobs_obj=good_jobs):
+    def make_fetch(run_obj, artifact_obj, zip_bytes, jobs_obj=good_jobs, workflow_obj=workflow):
         def fetch(url, token, accept="application/vnd.github+json"):
             if url.startswith(f"{module.API}/compare/"):
                 base = url.split("/compare/",1)[1].split("...",1)[0]
                 return json.dumps({"status":"ahead","merge_base_commit":{"sha":base}}).encode()
+            if url == f"{module.API}/actions/workflows/427222317":
+                return json.dumps(workflow_obj).encode()
             if url == f"{module.API}/actions/runs/{run_id}/jobs?per_page=100":
                 return json.dumps(jobs_obj).encode()
             if url == f"{module.API}/actions/runs/{run_id}":
@@ -138,6 +141,10 @@ def assert_independent_verifier_with_mock_api(results):
                 module.verify(receipt, exe_path, "mock-token", fetch=make_fetch(run, artifact, archive, j))))
         results.append(negative("mock API wrong workflow id", lambda:
             module.verify({**receipt, "build_workflow_id": 999}, exe_path, "mock-token", fetch=make_fetch(run, artifact, archive))))
+        results.append(negative("mock API prototype EXE workflow rejected as GDK", lambda:
+            module.verify(receipt, exe_path, "mock-token", fetch=make_fetch(
+                run, artifact, archive,
+                workflow_obj={"id": 427222317, "path": module.PROTOTYPE_WORKFLOW_PATH}))))
         results.append(negative("mock API wrong compiled source", lambda:
             module.verify({**receipt, "compiled_source_commit": HEAD}, exe_path, "mock-token", fetch=make_fetch(run, artifact, archive))))
 
@@ -275,7 +282,7 @@ def run_checks(results):
     assert "qa/signal_sprint_independent_build_verify.py" in windows_job, "INDEPENDENT_VERIFIER_NOT_EXECUTED"
     assert "actions: read" in workflow, "GITHUB_ACTIONS_READ_PERMISSION_MISSING"
     verifier = pathlib.Path("qa/signal_sprint_independent_build_verify.py").read_text(encoding="utf-8")
-    for token in ("RUN_NOT_SUCCESS", "RUN_BUILD_COMMIT_MISMATCH", "BUILD_WORKFLOW_ID_MISMATCH", "BUILD_JOB_ID_NOT_UNIQUE_OR_MISSING", "BUILD_JOB_NOT_SUCCESS", "BUILD_JOB_HEAD_SHA_MISMATCH", "COMPILED_SOURCE_COMMIT_MISMATCH", "ARTIFACT_RUN_MISMATCH", "ARTIFACT_BUILD_COMMIT_MISMATCH", "BUILD_COMMIT_ANCESTRY_MISMATCH", "ARTIFACT_EXE_SHA_MISMATCH", "LOCAL_EXE_SHA_MISMATCH", "PASS_INDEPENDENT_BUILD_ONLY"):
+    for token in ("RUN_NOT_SUCCESS", "RUN_BUILD_COMMIT_MISMATCH", "BUILD_WORKFLOW_ID_MISMATCH", "BUILD_WORKFLOW_PATH_IDENTITY_MISMATCH", "WINDOWS_EXE_PROTOTYPE_NOT_GDK_BUILD", "BUILD_JOB_ID_NOT_UNIQUE_OR_MISSING", "BUILD_JOB_NOT_SUCCESS", "BUILD_JOB_HEAD_SHA_MISMATCH", "COMPILED_SOURCE_COMMIT_MISMATCH", "ARTIFACT_RUN_MISMATCH", "ARTIFACT_BUILD_COMMIT_MISMATCH", "BUILD_COMMIT_ANCESTRY_MISMATCH", "ARTIFACT_EXE_SHA_MISMATCH", "LOCAL_EXE_SHA_MISMATCH", "PASS_INDEPENDENT_BUILD_ONLY"):
         assert token in verifier, "INDEPENDENT_VERIFIER_GUARD_MISSING:" + token
     results.append({"case": "workflow source and evidence upload contract", "result": "PASS_STATIC_ONLY"})
     # Check the real UIA gate source, not only self-declared fixture constants.
