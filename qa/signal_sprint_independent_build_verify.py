@@ -1,4 +1,4 @@
-"""Fail-closed GitHub build provenance verifier. Does not certify physical GUI or GDK packaging."""
+""""Fail-closed GitHub build provenance verifier. Does not certify physical GUI or GDK packaging."""
 import argparse
 import hashlib
 import io
@@ -14,10 +14,12 @@ import zipfile
 REPO = "shihuiarenjinba-png/AI-Game-Factory"
 SOURCE = "1a349faa41663c417c40710140a4d50c79b62b78"
 UX_REVISION = "9ccd7ff4389b3ca0e45c8407d7369a00f4302cf2"
+# This is the unsigned Windows prototype workflow, never an approved GDK builder.
+PROTOTYPE_WORKFLOW_PATH = ".github/workflows/game-signal-sprint-windows.yml"
 COMMIT = re.compile(r"^[0-9a-f]{40}$")
 API = "https://api.github.com/repos/" + REPO
 SHA = re.compile(r"^[0-9a-f]{64}$")
-RUN = re.compile(r"^https://github\.com/" + REPO + r"/actions/runs/([1-9][0-9]*)$")
+RUN = re.compile(r"^https://github\\.com/" + REPO + r"/actions/runs/([1-9][0-9]*)$")
 
 
 def require(condition, reason):
@@ -50,7 +52,7 @@ def verify(receipt, exe_path, token, fetch=get):
     artifact_id = receipt.get("artifact_id")
     require(type(artifact_id) is int and artifact_id > 0, "ARTIFACT_ID_INVALID")
     member = receipt.get("artifact_exe_path")
-    require(isinstance(member, str) and member and not member.startswith("/") and "\\" not in member and ".." not in member.split("/"), "ARTIFACT_EXE_PATH_INVALID")
+    require(isinstance(member, str) and member and not member.startswith("/") and "\\\\" not in member and ".." not in member.split("/"), "ARTIFACT_EXE_PATH_INVALID")
     exe = Path(exe_path).read_bytes()
     digest = hashlib.sha256(exe).hexdigest()
     require(digest == receipt["exe_sha256"].lower(), "LOCAL_EXE_SHA_MISMATCH")
